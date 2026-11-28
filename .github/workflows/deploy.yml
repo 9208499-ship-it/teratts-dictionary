@@ -1,0 +1,49 @@
+# Развернуть сборщик на Cloudflare (запускается вручную: после правки worker/ или в первый раз).
+# Секреты репозитория: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (вносит владелец), SALT, EXPORT_TOKEN.
+name: deploy
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      W: npx --yes wrangler@4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: База D1 (создать, если нет)
+        run: |
+          id=$($W d1 list --json | python3 -c "import json,sys; print(next((d['uuid'] for d in json.load(sys.stdin) if d['name']=='teratts-dict'), ''))")
+          if [ -z "$id" ]; then
+            $W d1 create teratts-dict
+            id=$($W d1 list --json | python3 -c "import json,sys; print(next(d['uuid'] for d in json.load(sys.stdin) if d['name']=='teratts-dict'))")
+          fi
+          sed -i "s/__D1_ID__/$id/" wrangler.toml
+          $W d1 execute teratts-dict --remote --file schema.sql --yes
+      - name: Развернуть
+        run: $W deploy
+      - name: Секреты сборщика
+        env:
+          SALT: ${{ secrets.SALT }}
+          EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
+        run: |
+          python3 -c "import json,os; print(json.dumps({'SALT': os.environ['SALT'], 'EXPORT_TOKEN': os.environ['EXPORT_TOKEN']}))" > /tmp/s.json
+          $W secret bulk /tmp/s.json
+          rm -f /tmp/s.json
+      - name: Проверка
+        run: |
+          sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['subdomain'])")
+          url="https://teratts-dict.$sub.workers.dev"
+          echo "Адрес сборщика: $url"
+          echo "### Адрес сборщика: $url" >> $GITHUB_STEP_SUMMARY
+          sleep 5; curl -sf "$url/" 

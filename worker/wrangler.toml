@@ -1,0 +1,10 @@
+# Заполняется задачей deploy.yml (database_id подставляется при развёртывании).
+name = "teratts-dict"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "teratts-dict"
+database_id = "__D1_ID__"

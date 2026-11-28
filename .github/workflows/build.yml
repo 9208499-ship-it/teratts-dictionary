@@ -1,0 +1,29 @@
+# Раз в сутки: голоса из сборщика → common_stress.txt (правила — tools/build.py).
+name: build
+on:
+  schedule:
+    - cron: "30 1 * * *"     # 04:30 по Москве
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: build
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка правил
+        run: python3 tools/test_build.py
+      - name: Сборка словаря
+        env:
+          WORKER_URL: ${{ vars.WORKER_URL }}
+          EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
+        run: python3 tools/build.py
+      - name: Выложить, если изменился
+        run: |
+          if git diff --quiet -- common_stress.txt; then echo "без изменений"; exit 0; fi
+          git config user.name "teratts-dictionary"
+          git config user.email "actions@users.noreply.github.com"
+          git add common_stress.txt
+          git commit -m "Народный словарь: $(grep '^# words:' common_stress.txt | cut -d' ' -f3) слов"
+          git push
