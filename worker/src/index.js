@@ -23,7 +23,7 @@ async function sha(salt, s) {
   return [...new Uint8Array(d)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function subnet(ip) {
+export function subnet(ip) {
   if (!ip) return "?";
   if (ip.includes(":")) return ip.split(":").slice(0, 3).join(":") + "::/48";
   return ip.split(".").slice(0, 3).join(".") + ".0/24";
@@ -32,7 +32,7 @@ function subnet(ip) {
 const plain = (s) => s.replaceAll("+", "").replaceAll("ё", "е");
 
 // [слово, «сл+ово»] → то же, проверенное, или null
-function clean(pair) {
+export function clean(pair) {
   if (!Array.isArray(pair) || pair.length !== 2) return null;
   let [w, s] = pair;
   if (typeof w !== "string" || typeof s !== "string") return null;
