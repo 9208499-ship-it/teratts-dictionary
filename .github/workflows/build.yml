@@ -18,7 +18,14 @@ jobs:
         env:
           WORKER_URL: ${{ vars.WORKER_URL }}
           EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
+          CANDIDATES: candidates.tsv
         run: python3 tools/build.py
+      - name: Кандидаты для проверки редактором
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidates
+          path: candidates.tsv
+          retention-days: 7
       - name: Выложить, если изменился
         run: |
           if git diff --quiet -- common_stress.txt; then echo "без изменений"; exit 0; fi

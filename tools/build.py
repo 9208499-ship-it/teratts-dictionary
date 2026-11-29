@@ -5,7 +5,11 @@
   • слово берётся, если одинаковое ударение поставили не меньше MIN_DEVICES разных установок
     из не меньше MIN_NETS разных подсетей;
   • и за это ударение — не меньше SHARE всех голосов по слову (иначе люди не согласны — слово не берём);
-  • омографы (их ударение зависит от смысла, решает программа по предложению) — не берутся.
+  • омографы (их ударение зависит от смысла, решает программа по предложению) — не берутся;
+  • reviewed.txt — слова, проверенные редактором (пока людей мало): берутся сразу, если люди уверенно
+    (по правилам выше) не поставили другое ударение;
+  • excluded.txt — слова, которые не берутся никогда (омографы, которых нет в словаре программы).
+CANDIDATES=файл — ещё и список слов, которые пока не прошли (для проверки редактором).
 Переменные окружения: WORKER_URL, EXPORT_TOKEN, SUBMIT_URL (адрес приёма для шапки словаря).
 """
 import json
@@ -42,7 +46,21 @@ def votes(worker, token):
         after = page["next"]
 
 
-def build(rows, homographs):
+def read_list(name):
+    """«слово<TAB>ударение» (или только слово) по строке; # — комментарий."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", name)
+    out = {}
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8"):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            f = line.split("\t")
+            out[f[0].strip().lower()] = f[1].strip() if len(f) > 1 else ""
+    return out
+
+
+def build(rows, homographs, reviewed=None, excluded=()):
     by_word = defaultdict(list)
     for r in rows:
         by_word[r["word"]].append(r)
@@ -57,7 +75,25 @@ def build(rows, homographs):
         if int(best["devices"]) < SHARE * total:
             continue
         out[word] = best["stressed"]
+    for word, stressed in (reviewed or {}).items():
+        if word not in out and word not in homographs and stressed:
+            out[word] = stressed
+    for word in excluded:
+        out.pop(word, None)
     return out
+
+
+def candidates(rows, words, homographs, excluded):
+    """Слова, которые люди прислали, но они пока не в словаре: слово, ударения и сколько людей за каждое."""
+    by_word = defaultdict(list)
+    for r in rows:
+        if r["word"] not in words and r["word"] not in homographs and r["word"] not in excluded:
+            by_word[r["word"]].append(r)
+    lines = []
+    for word in sorted(by_word, key=lambda w: (-sum(int(v["devices"]) for v in by_word[w]), w)):
+        vs = sorted(by_word[word], key=lambda v: -int(v["devices"]))
+        lines.append(word + "\t" + "\t".join(f'{v["stressed"]}:{v["devices"]}' for v in vs))
+    return lines
 
 
 def main():
@@ -68,11 +104,15 @@ def main():
     homo = set(get(HOMODICT))
     homo |= {w.replace("ё", "е") for w in homo}
     rows = list(votes(worker, token))
-    words = build(rows, homo)
+    excluded = set(read_list("excluded.txt"))
+    words = build(rows, homo, read_list("reviewed.txt"), excluded)
+    if os.environ.get("CANDIDATES"):
+        with open(os.environ["CANDIDATES"], "w", encoding="utf-8") as f:
+            f.write("\n".join(candidates(rows, words, homo, excluded)) + "\n")
     head = [
         "# TeraTTS — народный словарь ударений",
         "# Слово берётся, если одинаковое ударение независимо поставили не меньше "
-        f"{MIN_DEVICES} человек; без омографов.",
+        f"{MIN_DEVICES} человек или его проверил редактор; без омографов.",
         f"# submit: {submit}",
         f"# updated: {datetime.now(timezone.utc).strftime('%Y-%m-%d')}",
         f"# words: {len(words)}",
