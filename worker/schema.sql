@@ -15,3 +15,11 @@ CREATE TABLE IF NOT EXISTS daily (
   n    INTEGER NOT NULL,
   PRIMARY KEY (who, day)
 );
+-- «Не согласен» со словом народного словаря (одна строка — одно слово одного устройства).
+CREATE TABLE IF NOT EXISTS disputes (
+  word   TEXT NOT NULL,
+  device TEXT NOT NULL,
+  net    TEXT NOT NULL,
+  at     INTEGER NOT NULL,
+  PRIMARY KEY (word, device)
+);

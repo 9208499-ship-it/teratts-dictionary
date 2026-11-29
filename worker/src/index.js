@@ -3,6 +3,8 @@
 //
 // POST /v1/submit  {"v":1, "install":"<uuid>", "words":[["стены","стен+ы"], …]}  — до 500 слов за раз
 // GET  /v1/export?after=<слово>  (Authorization: Bearer EXPORT_TOKEN) — сводка: слово, ударение, устройств, подсетей
+// POST /v1/dispute {"v":1, "install":"<uuid>", "words":["стены", …]} — «не согласен» со словом народного словаря
+// GET  /v1/disputes (Authorization: Bearer EXPORT_TOKEN) — слово и сколько устройств с ним не согласны
 //
 // Хранится только хэш номера установки и хэш подсети (с солью SALT), не сами номер и адрес.
 
@@ -92,6 +94,44 @@ async function submit(req, env) {
   return json({ ok: true, accepted: seen.size });
 }
 
+// «не согласен»: слово уходит на перепроверку (сборка снимает его, если не согласны двое и больше)
+async function dispute(req, env) {
+  const len = Number(req.headers.get("content-length") || 0);
+  if (len > MAX_BODY) return json({ ok: false, error: "too large" }, 413);
+  let body;
+  try {
+    const text = await req.text();
+    if (text.length > MAX_BODY) return json({ ok: false, error: "too large" }, 413);
+    body = JSON.parse(text);
+  } catch {
+    return json({ ok: false, error: "bad json" }, 400);
+  }
+  if (!body || body.v !== 1 || typeof body.install !== "string" || !UUID.test(body.install) || !Array.isArray(body.words))
+    return json({ ok: false, error: "bad request" }, 400);
+  if (body.words.length > 50) return json({ ok: false, error: "too many words" }, 413);
+  const words = [...new Set(body.words.filter((w) => typeof w === "string").map((w) => plain(w.trim().toLowerCase()))
+    .filter((w) => WORD.test(w)))];
+  if (!words.length) return json({ ok: true, accepted: 0 });
+  const salt = env.SALT || "";
+  const device = await sha(salt, "d:" + body.install);
+  const net = await sha(salt, "n:" + subnet(req.headers.get("cf-connecting-ip")));
+  const day = new Date().toISOString().slice(0, 10);
+  if (!(await bump(env.DB, "x:" + device, day, words.length, 100))) return json({ ok: false, error: "daily limit" }, 429);
+  const now = Math.floor(Date.now() / 1000);
+  const stmt = env.DB.prepare(
+    "INSERT INTO disputes (word, device, net, at) VALUES (?, ?, ?, ?) ON CONFLICT (word, device) DO UPDATE SET at = excluded.at");
+  await env.DB.batch(words.map((w) => stmt.bind(w, device, net, now)));
+  return json({ ok: true, accepted: words.length });
+}
+
+async function exportDisputes(req, env) {
+  const auth = req.headers.get("authorization") || "";
+  if (!env.EXPORT_TOKEN || auth !== "Bearer " + env.EXPORT_TOKEN) return json({ ok: false }, 403);
+  const { results } = await env.DB.prepare(
+    "SELECT word, count(*) AS devices, count(DISTINCT net) AS nets FROM disputes GROUP BY word").all();
+  return json({ ok: true, rows: results });
+}
+
 async function exportVotes(req, env, url) {
   const auth = req.headers.get("authorization") || "";
   if (!env.EXPORT_TOKEN || auth !== "Bearer " + env.EXPORT_TOKEN) return json({ ok: false }, 403);
@@ -116,6 +156,8 @@ export default {
     try {
       if (req.method === "POST" && url.pathname === "/v1/submit") return await submit(req, env);
       if (req.method === "GET" && url.pathname === "/v1/export") return await exportVotes(req, env, url);
+      if (req.method === "POST" && url.pathname === "/v1/dispute") return await dispute(req, env);
+      if (req.method === "GET" && url.pathname === "/v1/disputes") return await exportDisputes(req, env);
       if (req.method === "GET" && url.pathname === "/") return new Response("TeraTTS: народный словарь ударений\n");
       return json({ ok: false, error: "not found" }, 404);
     } catch (e) {

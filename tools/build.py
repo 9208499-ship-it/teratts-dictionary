@@ -8,7 +8,8 @@
   • омографы (их ударение зависит от смысла, решает программа по предложению) — не берутся;
   • reviewed.txt — слова, проверенные редактором (пока людей мало): берутся сразу, если люди уверенно
     (по правилам выше) не поставили другое ударение;
-  • excluded.txt — слова, которые не берутся никогда (омографы, которых нет в словаре программы).
+  • excluded.txt — слова, которые не берутся никогда (омографы, которых нет в словаре программы);
+  • «не согласен» (кнопка в программе) от MIN_DISPUTES разных людей — слово снимается и ждёт перепроверки.
 CANDIDATES=файл — ещё и список слов, которые пока не прошли (для проверки редактором).
 Переменные окружения: WORKER_URL, EXPORT_TOKEN, SUBMIT_URL (адрес приёма для шапки словаря).
 """
@@ -23,6 +24,7 @@ from datetime import datetime, timezone
 MIN_DEVICES = int(os.environ.get("MIN_DEVICES", "3"))
 MIN_NETS = int(os.environ.get("MIN_NETS", "2"))
 SHARE = float(os.environ.get("SHARE", "0.67"))
+MIN_DISPUTES = int(os.environ.get("MIN_DISPUTES", "2"))
 HOMODICT = ("https://raw.githubusercontent.com/9208499-ship-it/teratts-android/teratts/"
             "app/src/main/assets/homosolver/homodict.json")
 OUT = os.environ.get("OUT", "common_stress.txt")
@@ -60,7 +62,15 @@ def read_list(name):
     return out
 
 
-def build(rows, homographs, reviewed=None, excluded=()):
+def disputes(worker, token):
+    """{слово: сколько людей не согласны}; сборщик без «не согласен» (старая версия) — пусто."""
+    try:
+        return {r["word"]: int(r["devices"]) for r in get(worker.rstrip("/") + "/v1/disputes", token)["rows"]}
+    except Exception:
+        return {}
+
+
+def build(rows, homographs, reviewed=None, excluded=(), disputed=None):
     by_word = defaultdict(list)
     for r in rows:
         by_word[r["word"]].append(r)
@@ -80,6 +90,9 @@ def build(rows, homographs, reviewed=None, excluded=()):
             out[word] = stressed
     for word in excluded:
         out.pop(word, None)
+    for word, n in (disputed or {}).items():
+        if n >= MIN_DISPUTES:
+            out.pop(word, None)
     return out
 
 
@@ -105,10 +118,16 @@ def main():
     homo |= {w.replace("ё", "е") for w in homo}
     rows = list(votes(worker, token))
     excluded = set(read_list("excluded.txt"))
-    words = build(rows, homo, read_list("reviewed.txt"), excluded)
+    disputed = disputes(worker, token)
+    words = build(rows, homo, read_list("reviewed.txt"), excluded, disputed)
+    off = sorted(w for w, n in disputed.items() if n >= MIN_DISPUTES)
+    if off:
+        print("сняты по «не согласен»:", ", ".join(off))
     if os.environ.get("CANDIDATES"):
         with open(os.environ["CANDIDATES"], "w", encoding="utf-8") as f:
             f.write("\n".join(candidates(rows, words, homo, excluded)) + "\n")
+            for w, n in sorted(disputed.items()):
+                f.write(f"#не согласны {n}: {w}\n")
     head = [
         "# TeraTTS — народный словарь ударений",
         "# Слово берётся, если одинаковое ударение независимо поставили не меньше "

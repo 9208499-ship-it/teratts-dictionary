@@ -15,4 +15,9 @@ got = b.build(rows, {"стены"}, {"звонит": "звон+ит", "твор�
 assert got == {"творог": "твор+ог", "звонит": "звон+ит"}, got
 got = b.build(rows, set(), {}, {"творог"})
 assert "творог" not in got, got
+# «не согласен» от двоих — слово снимается, от одного — остаётся
+got = b.build(rows, set(), {}, (), {"творог": 2})
+assert "творог" not in got, got
+got = b.build(rows, set(), {}, (), {"творог": 1})
+assert "творог" in got, got
 print("ok")
