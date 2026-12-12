@@ -79,7 +79,11 @@ def disputes(worker, token):
     except Exception as e:
         sys.exit(f"не удалось получить «не согласен»: {e} — словарь не обновляется")
     try:
-        return {r["word"]: int(r["devices"]) for r in page["rows"]}
+        rows = page["rows"]
+        # только настоящий список: {"rows": {}} или строка давали «пусто» — и снятые слова возвращались
+        if not isinstance(rows, list):
+            raise ValueError(f"rows — {type(rows).__name__}, а не список")
+        return {r["word"]: int(r["devices"]) for r in rows}
     except Exception as e:
         sys.exit(f"непонятный ответ на «не согласен»: {e} — словарь не обновляется")
 

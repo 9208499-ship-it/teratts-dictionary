@@ -34,8 +34,13 @@ assert fails(urllib.error.URLError("down"))
 # 404 — старый сборщик без «не согласен»: пусто
 b.get = lambda url, token=None: (_ for _ in ()).throw(urllib.error.HTTPError(url, 404, "nf", {}, None))
 assert b.disputes("https://x", "t") == {}
-b.get = lambda url, token=None: {"rows": "сломано"}
-assert fails.__call__ and True
-try: b.disputes("https://x", "t"); assert False
-except SystemExit: pass
+# непонятный ответ — тоже остановка; настоящий пустой список — пусто
+for bad in ({"rows": "сломано"}, {"rows": {}}, {"rows": None}, {}, [], {"rows": [{"word": "x"}]}):
+    b.get = lambda url, token=None, bad=bad: bad
+    try: b.disputes("https://x", "t"); assert False, bad
+    except SystemExit: pass
+b.get = lambda url, token=None: {"rows": []}
+assert b.disputes("https://x", "t") == {}
+b.get = lambda url, token=None: {"rows": [{"word": "творог", "devices": 2}]}
+assert b.disputes("https://x", "t") == {"творог": 2}
 print("ok")
