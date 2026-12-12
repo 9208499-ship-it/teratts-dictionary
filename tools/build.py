@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import urllib.parse
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -63,11 +64,24 @@ def read_list(name):
 
 
 def disputes(worker, token):
-    """{слово: сколько людей не согласны}; сборщик без «не согласен» (старая версия) — пусто."""
+    """{слово: сколько людей не согласны}; сборщик без «не согласен» (старая версия, 404) — пусто.
+
+    Любой другой сбой (тайм-аут, обрыв, ошибка сервера, непонятный ответ) — сборка останавливается:
+    раньше он считался пустым списком, и снятые по «не согласен» слова возвращались в словарь.
+    Прежний словарь тогда остаётся опубликованным до следующей удачной сборки.
+    """
     try:
-        return {r["word"]: int(r["devices"]) for r in get(worker.rstrip("/") + "/v1/disputes", token)["rows"]}
-    except Exception:
-        return {}
+        page = get(worker.rstrip("/") + "/v1/disputes", token)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {}
+        sys.exit(f"не удалось получить «не согласен»: HTTP {e.code} — словарь не обновляется")
+    except Exception as e:
+        sys.exit(f"не удалось получить «не согласен»: {e} — словарь не обновляется")
+    try:
+        return {r["word"]: int(r["devices"]) for r in page["rows"]}
+    except Exception as e:
+        sys.exit(f"непонятный ответ на «не согласен»: {e} — словарь не обновляется")
 
 
 def build(rows, homographs, reviewed=None, excluded=(), disputed=None):

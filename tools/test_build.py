@@ -20,4 +20,22 @@ got = b.build(rows, set(), {}, (), {"творог": 2})
 assert "творог" not in got, got
 got = b.build(rows, set(), {}, (), {"творог": 1})
 assert "творог" in got, got
+# сбой при запросе «не согласен» (тайм-аут, 500) — сборка останавливается, а не берёт пустой список
+import urllib.error
+def fails(exc):
+    def get(url, token=None): raise exc
+    b.get = get
+    try: b.disputes("https://x", "t")
+    except SystemExit: return True
+    return False
+assert fails(TimeoutError("timed out"))
+assert fails(urllib.error.HTTPError("https://x", 500, "err", {}, None))
+assert fails(urllib.error.URLError("down"))
+# 404 — старый сборщик без «не согласен»: пусто
+b.get = lambda url, token=None: (_ for _ in ()).throw(urllib.error.HTTPError(url, 404, "nf", {}, None))
+assert b.disputes("https://x", "t") == {}
+b.get = lambda url, token=None: {"rows": "сломано"}
+assert fails.__call__ and True
+try: b.disputes("https://x", "t"); assert False
+except SystemExit: pass
 print("ok")
